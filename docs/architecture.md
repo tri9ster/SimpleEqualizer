@@ -45,7 +45,7 @@
 | `SimpleEqualizer/Assets.xcassets/` | アプリに入れるアイコン(メニューバー用の SVG と、アプリ用の PNG)。`design/` から作る |
 | `design/` | アイコンの元データ(SVG)。利用者が管理する |
 | `tools/render-app-icon.swift` | アプリ用のアイコンの PNG を、SVG から書き出すスクリプト |
-| `tools/make-release.sh` | 配布物(dmg)を作るスクリプト。Release でビルドし、写したアプリを自己署名の証明書で署名し直す(`research/Distribution_Signing.md`) |
+| `tools/make-release.sh` | 配布物(dmg)を作るスクリプト。Release でビルドし、写したアプリを自己署名の証明書で署名し直す(`research/Distribution_Signing.md`)。アプリの中に、デバッグ用のシンボル表や、開発の環境のパス(ホーム、リポジトリ、`DerivedData`)、ユーザー名が残っていたら止める。シンボル表は、プロジェクトの Release の設定(`DEPLOYMENT_POSTPROCESSING = YES`)で、ビルドのときに取り除く |
 | `tools/dmg-guide.txt` | dmg に入れる、開き方の案内(日本語と英語) |
 | `Config/Project.xcconfig` | ビルドの設定(対象の macOS、Swift の版、サンドボックスを使わないことなど) |
 | `Config/Signing.xcconfig` | アプリの識別子と署名の設定。Git に入れない |

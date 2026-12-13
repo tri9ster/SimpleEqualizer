@@ -4,13 +4,14 @@
 # 1. Release でビルドする(生成物は、いつもの DerivedData に出る)。
 # 2. できたアプリを build/release/stage/ に写し、自己署名の証明書で署名し直す。
 #    開発用の証明書の署名には、個人の情報が入るので、そのまま配らない(docs/research/Distribution_Signing.md)。
+#    アプリの中に、開発の環境のパス(ホーム、リポジトリ、DerivedData)やユーザー名が残っていたら止める(docs/failures.md)。
 # 3. アプリと、アプリケーションのフォルダへのショートカットと、開き方の案内(tools/dmg-guide.txt)を、dmg にまとめる。
 # 4. 写したアプリを消し、macOS の登録からも外す。途中で失敗しても必ず行う
 #    (同じ識別子のアプリが、macOS に余分に登録されないようにする。docs/failures.md)。
 #
 # 証明書の名前は、Config/Signing.xcconfig の RELEASE_SIGN_IDENTITY に書く。
 # 使い方: tools/make-release.sh [xcodebuild に渡すビルドの設定 ...]
-#   例: tools/make-release.sh CURRENT_PROJECT_VERSION=2
+#   例: tools/make-release.sh CURRENT_PROJECT_VERSION=99(ビルド番号だけを変えて試す)
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -86,6 +87,31 @@ signed_id=$(codesign -dv "$stage/SimpleEqualizer.app" 2>&1 | sed -n 's/^Identifi
 echo "== 署名の中身(個人の情報が入っていないかを確かめる)"
 codesign -dvv "$stage/SimpleEqualizer.app" 2>&1 | grep -E "^(Identifier|Authority|TeamIdentifier)="
 codesign -d -r- "$stage/SimpleEqualizer.app" 2>&1 | grep "designated"
+
+echo "== 開発の環境のパスが入っていないかを確かめる"
+# デバッグ用のシンボル表が残ると、ソースと中間ファイルのパス(ユーザー名とドライブ名を含む)が実行ファイルに入る
+# (v0.1 で起きた。docs/failures.md)。見つかったら、文字列は出さずに、ファイルの名前だけを出して止める。
+executable="$stage/SimpleEqualizer.app/Contents/MacOS/SimpleEqualizer"
+# アプリの中の実行形式のファイル(いまは本体だけ。あとで部品が増えても調べる)ごとに、シンボル表を調べる。
+while IFS= read -r -d '' file; do
+    file -b "$file" | grep -q '^Mach-O' || continue
+    # nm の出力を先に受け取る(grep -q に直接つなぐと、nm が途中で止められ、pipefail で失敗とみなされる)。
+    symbols=$(nm -a "$file")
+    if grep -qE ' (SO|OSO|SOL|BNSYM) ' <<<"$symbols"; then
+        fail "${file#"$stage/"} に、デバッグ用のシンボル表が残っています(Release の DEPLOYMENT_POSTPROCESSING を確かめてください)。"
+    fi
+done < <(find "$stage/SimpleEqualizer.app" -type f -print0)
+# ユーザー名は、短いと関係のない文字列に当たるので、パスの一部の形(/名前/)で探す。
+leaks=""
+for needle in "$HOME" "$(pwd -P)" "/$(whoami)/" "DerivedData"; do
+    # grep は、見つからないと 1、調べられないと 2 を返す。2 のときは、調べられなかったものとして止める。
+    status=0
+    found=$(LC_ALL=C grep -r -a -l -F -- "$needle" "$stage/SimpleEqualizer.app") || status=$?
+    [[ "$status" -le 1 ]] || fail "アプリの中を調べられませんでした(grep が $status を返しました)。"
+    [[ -z "$found" ]] || leaks+="$found"$'\n'
+done
+[[ -z "$leaks" ]] || fail "アプリの中に、開発の環境のパスか名前が残っています:"$'\n'"$(grep -v '^$' <<<"$leaks" | sort -u | sed "s|^$stage/||")"
+echo "アーキテクチャ: $(lipo -archs "$executable")"
 
 echo "== dmg にまとめる"
 ln -s /Applications "$stage/Applications"
